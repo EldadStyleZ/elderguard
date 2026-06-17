@@ -27,10 +27,15 @@ URLHAUS = "https://urlhaus.abuse.ch/downloads/csv_online/"
 UMBRELLA = "http://s3-us-west-1.amazonaws.com/umbrella-static/top-1m.csv.zip"
 
 PER_CLASS = 3000
-# benign paths so legit URLs are not all bare domains (stops the model from
-# learning the lazy rule "has a path = phishing")
-BENIGN_PATHS = ["", "/", "/login", "/account", "/help", "/products", "/search?q=shoes",
-                "/blog/post", "/settings/security", "/cart", "/about", "/contact"]
+# Legit URLs are built across the full range of realistic shapes - bare domains,
+# sections, deep article paths, and paths with tracking query strings. Without
+# the long/query ones the model learns "long URL + query = phishing" and
+# false-flags things like a news article shared with utm_* params.
+SECTIONS = ["news", "world", "sports", "business", "tech", "health", "politics",
+            "science", "travel", "finance", "news/military", "news/local",
+            "products/electronics", "blog/2026", "articles/world"]
+PARAMS = ["utm_source=whatsapp", "utm_medium=share", "utm_campaign=social",
+          "utm_content=button", "utm_term=social", "ref=homepage", "page=2", "q=today"]
 
 
 def get(url):
@@ -64,7 +69,22 @@ def legit_urls(n, rng):
                     domains.append(parts[1])
                 if len(domains) >= n:
                     break
-    return [f"https://{d}{BENIGN_PATHS[rng.integers(0, len(BENIGN_PATHS))]}" for d in domains]
+    return [_legit_url(d, rng) for d in domains]
+
+
+def _legit_url(domain, rng):
+    style = rng.integers(0, 100)
+    if style < 25:
+        return f"https://{domain}"                        # bare domain
+    section = SECTIONS[rng.integers(0, len(SECTIONS))]
+    if style < 45:
+        return f"https://{domain}/{section}"              # one section
+    path = f"https://{domain}/{section}/article-{int(rng.integers(100000, 9999999))}"
+    if style < 70:
+        return path                                       # deep path
+    k = int(rng.integers(1, 6))                           # deep path + query
+    query = "&".join(PARAMS[i] for i in rng.permutation(len(PARAMS))[:k])
+    return f"{path}?{query}"
 
 
 def main():
