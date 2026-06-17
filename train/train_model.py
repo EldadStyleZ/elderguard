@@ -9,6 +9,7 @@ only need this if you want to retrain.
 import csv
 import io
 import os
+import random
 import sys
 import zipfile
 from urllib.request import Request, urlopen
@@ -24,9 +25,10 @@ from elderguard.features import extract
 
 OPENPHISH = "https://openphish.com/feed.txt"
 URLHAUS = "https://urlhaus.abuse.ch/downloads/csv_online/"
+PHISHDB = "https://raw.githubusercontent.com/mitchellkrogza/Phishing.Database/master/phishing-links-ACTIVE.txt"
 UMBRELLA = "http://s3-us-west-1.amazonaws.com/umbrella-static/top-1m.csv.zip"
 
-PER_CLASS = 3000
+PER_CLASS = 10000
 # Legit URLs are built across the full range of realistic shapes - bare domains,
 # sections, deep article paths, and paths with tracking query strings. Without
 # the long/query ones the model learns "long URL + query = phishing" and
@@ -55,7 +57,14 @@ def phishing_urls():
                 urls.append(row[2].strip())
     except Exception as e:
         print("urlhaus failed:", e)
-    return list(dict.fromkeys(urls))[:PER_CLASS]
+    try:
+        urls += [u.strip() for u in get(PHISHDB).decode("utf-8", "ignore").splitlines()
+                 if u.startswith("http")]
+    except Exception as e:
+        print("phishing.database failed:", e)
+    urls = list(dict.fromkeys(urls))
+    random.Random(42).shuffle(urls)   # mix the sources so the sample is diverse
+    return urls[:PER_CLASS]
 
 
 def legit_urls(n, rng):
@@ -65,7 +74,7 @@ def legit_urls(n, rng):
         with z.open(z.namelist()[0]) as fh:
             for line in io.TextIOWrapper(fh, "utf-8"):
                 parts = line.strip().split(",")
-                if len(parts) == 2:
+                if len(parts) == 2 and not parts[1].endswith(".arpa"):
                     domains.append(parts[1])
                 if len(domains) >= n:
                     break
@@ -99,7 +108,7 @@ def main():
     y = np.array([label for _, label in rows])
 
     X_tr, X_te, y_tr, y_te = train_test_split(X, y, test_size=0.2, random_state=42, stratify=y)
-    model = RandomForestClassifier(n_estimators=200, max_depth=20, min_samples_leaf=4,
+    model = RandomForestClassifier(n_estimators=120, max_depth=15, min_samples_leaf=4,
                                    random_state=42, n_jobs=-1, class_weight="balanced")
     model.fit(X_tr, y_tr)
 
